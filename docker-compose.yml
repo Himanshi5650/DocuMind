@@ -1,0 +1,101 @@
+version: "3.9"
+
+# ═══════════════════════════════════════════════════════════
+# DocuMind — Complete Local Development Stack
+# Run with: docker-compose up -d
+# ═══════════════════════════════════════════════════════════
+
+services:
+
+  # ── PostgreSQL + pgvector ──────────────────────────────
+  # pgvector/pgvector:pg16 is the official image with
+  # pgvector extension pre-installed. Normal postgres image
+  # does NOT have pgvector — don't use that one.
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: documind_postgres
+    environment:
+      POSTGRES_USER: documind_user
+      POSTGRES_PASSWORD: documind_pass
+      POSTGRES_DB: documind
+    ports:
+      - "5432:5432"       # host:container
+    volumes:
+      - postgres_data:/var/lib/postgresql/data   # data persists after restart
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U documind_user -d documind"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ──────────────────────────────────────────────
+  # Used by Celery as message broker and result backend
+  # alpine = tiny image (~30MB)
+  redis:
+    image: redis:7-alpine
+    container_name: documind_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── MinIO (Self-Hosted S3) ─────────────────────────────
+  # MinIO implements the exact same API as AWS S3.
+  # boto3 talks to it identically — just different endpoint URL.
+  #
+  # Port 9000 → API (where boto3 connects)
+  # Port 9001 → Admin UI (visit in browser to see your files)
+  #
+  # Access the dashboard at: http://localhost:9001
+  # Login with: minioadmin / minioadmin (or your custom values below)
+  minio:
+    image: minio/minio:latest
+    container_name: documind_minio
+    ports:
+      - "9000:9000"       # S3-compatible API
+      - "9001:9001"       # Admin web UI
+    environment:
+      MINIO_ROOT_USER: minioadmin           # like AWS_ACCESS_KEY_ID
+      MINIO_ROOT_PASSWORD: minioadmin123    # like AWS_SECRET_ACCESS_KEY
+    volumes:
+      - minio_data:/data  # files persist after restart
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── MinIO Bucket Setup ────────────────────────────────
+  # This is a one-time setup container.
+  # It creates the 'documind-files' bucket automatically
+  # when you first run docker-compose up.
+  # Without this, you'd have to create the bucket manually.
+  minio_setup:
+    image: minio/mc:latest          # mc = MinIO Client CLI tool
+    container_name: documind_minio_setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set local http://minio:9000 minioadmin minioadmin123;
+      /usr/bin/mc mb local/documind-files --ignore-existing;
+      /usr/bin/mc anonymous set download local/documind-files;
+      echo 'MinIO bucket documind-files created successfully';
+      exit 0;
+      "
+    # This container exits after setup — that's expected behavior
+
+# ── Named Volumes ──────────────────────────────────────
+# Named volumes persist data between docker-compose restarts.
+# Without volumes, all data is lost when containers stop.
+volumes:
+  postgres_data:    # PostgreSQL database files
+  redis_data:       # Redis data
+  minio_data:       # MinIO uploaded files

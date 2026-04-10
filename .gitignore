@@ -1,0 +1,41 @@
+# Environment variables — NEVER commit these (contains passwords)
+.env
+
+# Python cache files — not needed
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment — too large, others install their own
+Docomind_env/
+venv/
+env/
+
+# Uploaded files — user data, not code
+uploads/
+
+# Database files
+*.db
+*.sqlite3
+
+# IDE files
+.vscode/
+.idea/
+.DS_Store
+
+# Docker volumes
+postgres_data/
+redis_data/
+minio_data/
+
+# Logs
+*.log
+
+# Flower monitoring DB
+flower.db*
+
+# Pytest
+.pytest_cache/
+.coverage
